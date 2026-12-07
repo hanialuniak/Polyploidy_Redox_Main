@@ -68,29 +68,47 @@ else:
 
     tested_f = res[(res.set == FOCAL) & (res.verdict == "")]
     up = tested_f[(tested_f.q < 0.1) & (tested_f.effect > 0)]
-    # The title names the criterion, because colour encodes effect size and the claim is about
-    # significance: without it, a large but non-significant cell in the focal row contradicts a
-    # headline that says "not induced".
-    if len(up) == 0:
-        headline = (f"The thioredoxin arm reaches q < 0.1 in none of {len(tested_f)} fly "
-                    f"polyploid comparisons")
+    # The title says what the figure means in plain words. It is written from the result, not fixed
+    # in advance, because the contrast it draws has to be true of the rows actually plotted: if no
+    # other class rises either, "while others are switched on" would be a false claim.
+    others_up = res[(~res.set.str.startswith("CONTROL")) & (res.set != FOCAL) &
+                    (res.verdict == "") & (res.q < 0.1) & (res.effect > 0)]
+    # "other classes are switched on" needs more than one significant cell behind it, or the
+    # contrast in the title rests on a single number.
+    if len(up) == 0 and len(others_up) >= 2:
+        headline = ("Polyploid cells switch on other antioxidant genes, but never the "
+                    "thioredoxin system")
+    elif len(up) == 0 and len(others_up) == 1:
+        o = others_up.iloc[0]
+        headline = (f"The thioredoxin system is not switched on in any comparison; of the other "
+                    f"classes only {o.set[0].lower() + o.set[1:]} rises, and only in one")
+    elif len(up) == 0:
+        headline = ("No antioxidant class is switched on in any of these polyploid comparisons, "
+                    "the thioredoxin system included")
     elif len(up) == len(tested_f):
-        headline = f"The thioredoxin arm is induced in all {len(tested_f)} comparisons"
+        headline = "The thioredoxin system is switched on in every polyploid comparison"
     else:
-        headline = (f"The thioredoxin arm is induced in {len(up)} of {len(tested_f)}: "
-                    + ", ".join(sorted(up.comparison)).replace("_", " "))
-    ax.set_title(headline + "\nset mean log2 change, minus expression-matched random sets",
-                 loc="left", fontsize=9)
-    sens = (f"Largest effect in the top row {tested_f.effect.abs().max():+.2f}. A rise of "
+        headline = ("The thioredoxin system is switched on only in "
+                    + ", ".join(sorted(LABELS.get(c, c).split("\n")[0] for c in up.comparison)))
+    import textwrap
+    ax.set_title("\n".join(textwrap.wrap(headline, width=11 * max(len(tags), 4))),
+                 loc="left", fontsize=10, pad=12)
+    big = tested_f.effect.abs().max()
+    sens = (f"A star marks q < 0.1. Largest thioredoxin effect {big:+.2f}, against a rise of "
             f"{tested_f.detectable_rise.min():.2f}–{tested_f.detectable_rise.max():.2f} "
-            f"would have been detected in these comparisons.")
+            f"these comparisons could have detected")
+    sens += (" — so the row is flat, not merely unresolved."
+             if big < tested_f.detectable_rise.min() else
+             ", so the largest cell is within what this design cannot resolve.")
     cb = fig.colorbar(im, ax=ax, fraction=0.035, pad=0.02, ticks=[-lim, 0, lim])
+    cb.set_label("higher in the polyploid cells →\nlog2 change vs matched random genes",
+                 fontsize=7)
     cb.ax.set_yticklabels([f"{-lim:.1f}", "0", f"{lim:+.1f}"], fontsize=7)
     cb.ax.tick_params(length=0)
     cb.outline.set_visible(False)
-    ax.text(0, -1.05, "* q < 0.1    n.t. = not tested, fewer than "
-            f"{MIN_MEASURABLE} measurable genes", transform=ax.get_yaxis_transform(),
-            fontsize=6.5, color=META)
+    # The "not tested" note goes with the other footnotes at the bottom: above the axes it
+    # collides with a wrapped title.
+    nt_note = f"n.t. = not tested, fewer than {MIN_MEASURABLE} measurable genes in that comparison."
 
     ax2 = axes[1]
     g = INDUCIBILITY[INDUCIBILITY.gene.isin(SETS[FOCAL] + ["Gclc", "GstD1"])]
@@ -118,7 +136,7 @@ else:
     # 4. Right: the same genes under arsenite in diploid S2R+ cells, taken from the authors' own
     #    DESeq2 output for GSE178464 and not recomputed here.
     fig.tight_layout()
-    fig.text(0.01, -0.035, sens, fontsize=7, color=INK)
+    fig.text(0.01, -0.035, sens + " " + nt_note, fontsize=7, color=INK)
     fig.text(0.01, -0.075, "arsenite values: GSE178464, authors' DESeq2, not recomputed here",
              fontsize=6.5, color=META)
     out = os.path.join(GDIR, "thioredoxin_crosstissue.png")
